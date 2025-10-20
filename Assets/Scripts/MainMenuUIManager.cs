@@ -1,11 +1,8 @@
 using System;
-using System.IO;
 using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.Networking;
-using System.Collections;
 
 public class MainMenuUIManager : MonoBehaviour
 {
@@ -26,12 +23,12 @@ public class MainMenuUIManager : MonoBehaviour
 
     };
 
-    // Placeholder entries for the local timesheet document database.
-    private static readonly (string Label, string FileName)[] TimesheetDocuments =
+    // Entries for the timesheet shortcuts that open external resources.
+    private static readonly (string Label, string Url)[] TimesheetDocuments =
     {
-        ("Φοιτητικές Εστίες ΔΠΘ Ξάνθης","lesxi.pdf"),
-        ("Ωρολόγιο Πρόγραμμα-Χειμερινού Εξ. ","subjects.pdf"),
-        ("Χειμερινά Δρομολόγια Κτελ","ktel.pdf")
+        ("Πρόγραμμα Φοιτητικής Λέσχης","https://eled.duth.gr/wp-content/uploads/2025/01/%CE%91%CE%9D%CE%91%CE%9A%CE%9F%CE%99%CE%9D%CE%A9%CE%A3%CE%97-%CE%9D%CE%95%CE%9F-%CE%9C%CE%95%CE%9D%CE%9F%CE%A5-%CE%9A%CE%91%CE%99-%CE%A9%CE%A1%CE%99%CE%9F-%CE%9B%CE%95%CE%A3%CE%A7%CE%97%CE%A3.pdf"),
+        ("Ωρολόγιο Πρόγραμμα-Χειμερινού Εξ. ","https://pme.duth.gr/proptixiaka/programma/"),
+        ("ΚΤΕΛ Ξάνθης","https://www.ktelxanthis.gr/wp-content/uploads/%CE%94%CF%81%CE%BF%CE%BC%CE%BF%CE%BB%CE%BF%CE%B3%CE%B9%CE%B1-%CE%98%CE%B5%CF%83-%CE%91%CE%B8%CE%B7%CE%BD%CE%B1-23-9-2024-7.pdf")
     };
 
     [SerializeField] private string startButtonName = "Start_Button";
@@ -187,7 +184,7 @@ public class MainMenuUIManager : MonoBehaviour
 
         foreach (var shortcut in MapShortcuts)
         {
-            BuildMapOptionButton(contentRect.transform, shortcut.Label, () => OpenGoogleMaps(shortcut.Url));
+            BuildMapOptionButton(contentRect.transform, shortcut.Label, () => OpenExternalLink(shortcut.Url));
         }
 
         BuildExitButton(panelObject.transform, () => mapOptionsPanel?.SetActive(false));
@@ -206,7 +203,7 @@ public class MainMenuUIManager : MonoBehaviour
 
         foreach (var document in TimesheetDocuments)
         {
-            BuildTimesheetButton(contentRect.transform, document.Label, document.FileName);
+            BuildTimesheetButton(contentRect.transform, document.Label, document.Url);
         }
 
         BuildExitButton(panelObject.transform, () => timesheetPanel?.SetActive(false));
@@ -219,9 +216,9 @@ public class MainMenuUIManager : MonoBehaviour
         BuildOptionButton(parent, label, onClick);
     }
 
-    private void BuildTimesheetButton(Transform parent, string label, string fileName)
+    private void BuildTimesheetButton(Transform parent, string label, string url)
     {
-        BuildOptionButton(parent, label, () => OpenLocalDocument(fileName));
+        BuildOptionButton(parent, label, () => OpenExternalLink(url));
     }
 
     private void BuildOptionButton(Transform parent, string label, System.Action onClick)
@@ -327,83 +324,12 @@ public class MainMenuUIManager : MonoBehaviour
         timesheetPanel?.SetActive(false);
     }
 
-    private void OpenGoogleMaps(string url)
+    private void OpenExternalLink(string url)
     {
         if (!string.IsNullOrEmpty(url))
         {
             Application.OpenURL(url);
         }
-    }
-
-    private void OpenLocalDocument(string fileName)
-    {
-        if (string.IsNullOrEmpty(fileName)) return;
-        StartCoroutine(OpenLocalDocumentCoroutine(fileName));
-    }
-
-    private System.Collections.IEnumerator OpenLocalDocumentCoroutine(string fileName)
-    {
-        string sourcePath = Path.Combine(Application.streamingAssetsPath, "TimesheetDocs", fileName);
-
-#if UNITY_ANDROID && !UNITY_EDITOR
-        // On Android, we need to use UnityWebRequest to access StreamingAssets
-        using (var request = UnityWebRequest.Get(sourcePath))
-        {
-            yield return request.SendWebRequest();
-
-            if (request.result != UnityWebRequest.Result.Success)
-            {
-                Debug.LogWarning($"Failed to load document: {request.error}");
-                yield break;
-            }
-
-            string targetDir = Path.Combine(Application.persistentDataPath, "TimesheetDocs");
-            Directory.CreateDirectory(targetDir);
-            string targetPath = Path.Combine(targetDir, fileName);
-            File.WriteAllBytes(targetPath, request.downloadHandler.data);
-
-            // Use Android's native intent system to open PDF
-            try
-            {
-                using (AndroidJavaClass unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-                using (AndroidJavaObject currentActivity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
-                using (AndroidJavaObject intent = new AndroidJavaObject("android.content.Intent"))
-                {
-                    intent.Call<AndroidJavaObject>("setAction", "android.intent.action.VIEW");
-                    
-                    // Create a content URI using FileProvider
-                    using (AndroidJavaClass uriClass = new AndroidJavaClass("android.net.Uri"))
-                    using (AndroidJavaClass fileProvider = new AndroidJavaClass("androidx.core.content.FileProvider"))
-                    {
-                        string authority = Application.identifier + ".fileprovider";
-                        using (AndroidJavaObject file = new AndroidJavaObject("java.io.File", targetPath))
-                        {
-                            AndroidJavaObject uri = fileProvider.CallStatic<AndroidJavaObject>("getUriForFile", currentActivity, authority, file);
-                            intent.Call<AndroidJavaObject>("setDataAndType", uri, "application/pdf");
-                            intent.Call<AndroidJavaObject>("addFlags", 1); // FLAG_GRANT_READ_URI_PERMISSION
-                            currentActivity.Call("startActivity", intent);
-                        }
-                    }
-                }
-            }
-            catch (System.Exception e)
-            {
-                Debug.LogError($"Error opening PDF: {e.Message}");
-                // Fallback to the old method if the native intent fails
-                Application.OpenURL($"file://{targetPath}");
-            }
-        }
-#else
-        // On other platforms, we can access the file directly
-        if (!File.Exists(sourcePath))
-        {
-            Debug.LogWarning($"Document not found: {sourcePath}");
-            yield break;
-        }
-
-        Application.OpenURL($"file://{sourcePath}");
-        yield return null;
-#endif
     }
 
     private void ShowPanel(GameObject panel)
